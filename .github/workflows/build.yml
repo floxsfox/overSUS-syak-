@@ -1,0 +1,41 @@
+name: Build overSUS APK
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      V: 4.4.1
+      GODOT_ANDROID_KEYSTORE_DEBUG_PATH: /home/runner/debug.keystore
+      GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
+      GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: '17'}
+      - name: Ekstrak
+        run: unzip -o overSUS.zip
+      - name: Pasang Godot
+        run: |
+          U=https://github.com/godotengine/godot/releases/download/$V-stable
+          wget -q $U/Godot_v$V-stable_linux.x86_64.zip $U/Godot_v$V-stable_export_templates.tpz
+          unzip -q Godot_v$V-stable_linux.x86_64.zip
+          sudo mv Godot_v$V-stable_linux.x86_64 /usr/local/bin/godot
+          T=~/.local/share/godot/export_templates/$V.stable
+          mkdir -p $T && unzip -q -j Godot_v$V-stable_export_templates.tpz -d $T
+      - name: Siapkan Android
+        run: |
+          keytool -genkeypair -keystore ~/debug.keystore -storepass android -keypass android -alias androiddebugkey -keyalg RSA -validity 10000 -dname "CN=Debug"
+          mkdir -p ~/.config/godot
+          printf '[gd_resource type="EditorSettings" format=3]\n\n[resource]\nexport/android/android_sdk_path = "%s"\nexport/android/java_sdk_path = "%s"\n' "$ANDROID_HOME" "$JAVA_HOME" > ~/.config/godot/editor_settings-4.4.tres
+      - name: Cek script
+        run: |
+          godot --headless --path overSUS --import
+          SMOKE=1 godot --headless --path overSUS --quit-after 600 2>&1 | tee log.txt
+          ! grep -qE "SCRIPT ERROR|Parse Error" log.txt
+      - name: Build APK
+        run: |
+          godot --headless --path overSUS --export-debug Android "$PWD/overSUS.apk"
+          test -f overSUS.apk
+      - uses: actions/upload-artifact@v4
+        with: {name: overSUS-APK, path: overSUS.apk}
+        
